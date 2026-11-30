@@ -237,6 +237,8 @@ function miaStatus(t: MiaTimerState | null, now: number): string {
       return `✋ Needs help (${left})`;
     case "supplies":
       return `🧰 Paused to gather supplies (${left})`;
+    case "switch":
+      return `Halfway: switching classes (${left})`;
     case "next":
       return `Paused between activities (${left})`;
     case "packet":

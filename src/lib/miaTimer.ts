@@ -20,7 +20,9 @@ export type MiaPause =
   /** The packet is done: the kid takes it to a grown-up, and taps "My packet has been approved" when it's checked. */
   | { type: "packet"; at: number; lessonId: number; itemId: string }
   /** An activity was checked off: the next one fills the screen until the kid presses Start. */
-  | { type: "next"; at: number };
+  | { type: "next"; at: number }
+  /** Halfway in a subject with two classes (Language Arts): time to switch to the second class. Start goes on. */
+  | { type: "switch"; at: number };
 
 export interface MiaTimerState {
   durMs: number;
@@ -40,6 +42,8 @@ export interface MiaTimerState {
   overtimeMs?: number;
   /** Demo speed (preview only): 1 minute timer, 40 second break, 10 second late alert. */
   demo: boolean;
+  /** When it stopped halfway to switch classes (once per timer). */
+  switchedAt?: number | null;
 }
 
 export type MiaAction =
@@ -60,7 +64,9 @@ export type MiaAction =
   /** The packet was checked: on to the next activity (the kid presses Start). */
   | "packetDone"
   /** The server pauses after a check-off, to show the next activity big. */
-  | "next";
+  | "next"
+  /** Halfway in a two-class subject: stop and switch to the second class. */
+  | "switch";
 
 export class MiaRuleError extends Error {}
 
@@ -122,7 +128,7 @@ export function applyMia(
     case "start":
       // Start again after a break (or after a parent stopped it).
       if (isRunning(s)) return ok(s);
-      if (p && p.type !== "ready" && p.type !== "next") throw new MiaRuleError("This timer can't start right now.");
+      if (p && p.type !== "ready" && p.type !== "next" && p.type !== "switch") throw new MiaRuleError("This timer can't start right now.");
       return ok(resume(s, now));
     case "pause":
       if (!settings.allowPause) throw new MiaRuleError("Pausing is turned off.");
@@ -165,6 +171,11 @@ export function applyMia(
       // Only while it runs, and not when time's up (it finishes instead).
       if (!isRunning(s) || s.overtimeSince) return ok(s);
       return ok({ ...freeze(s, now), pause: { type: "next", at: now } });
+    case "switch":
+      // Once, at the halfway mark (or after it), while it runs.
+      if (!isRunning(s) || s.switchedAt || s.overtimeSince) return ok(s);
+      if (s.durMs - remaining(s, now) < s.durMs / 2 - FINISH_SLACK_MS) throw new MiaRuleError("It isn't time to switch yet.");
+      return ok({ ...freeze(s, now), switchedAt: now, pause: { type: "switch", at: now } });
     case "overtime":
       // Time's up mid-task: keep going until it's done.
       if (!isRunning(s) || remaining(s, now) > FINISH_SLACK_MS) throw new MiaRuleError("There's still time left.");

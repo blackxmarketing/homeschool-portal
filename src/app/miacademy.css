@@ -1672,3 +1672,24 @@ label.mia-btn {
     animation: none;
   }
 }
+
+/* Halfway in Language Arts: switch classes */
+.mia-next-switch {
+  font-size: clamp(18px, 2.6vw, 26px);
+  font-weight: 600;
+  color: var(--mia-muted);
+}
+.mia-switch-count {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #fff4c2;
+  color: var(--mia-ink);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+}
+.mia-switch-count b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}

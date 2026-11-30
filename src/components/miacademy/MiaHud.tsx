@@ -519,8 +519,22 @@ export default function MiaHud({
   const halfOver = !!ft && ft.durMs - remaining(ft, now) >= ft.durMs / 2;
   const partIndex = fc && fc.firstToday !== null && !halfOver ? fc.firstToday : mainPart;
   const twoClasses = !!fc && fc.parts.length > 1;
+  // Halfway with the first class still going: the timer stops, and a big card says to switch classes.
+  const switchPause = ft?.pause?.type === "switch";
+  const switchAsked = useRef<string | null>(null);
+  const timeToSwitch = !!focused && !!ft && twoClasses && fc?.firstToday !== null && isRunning(ft) && halfOver && !ft.switchedAt && !ft.overtimeSince;
+  useEffect(() => {
+    if (!timeToSwitch || !focused || !ft) return;
+    const key = `${focused.id}:${ft.startedAt}`;
+    if (switchAsked.current === key) return;
+    switchAsked.current = key;
+    void act(focused.id, "switch").then((ok) => {
+      if (ok) say(`15 minutes are up! Time to switch to ${fc?.parts[mainPart]?.name ?? "your next class"}.`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeToSwitch]);
   // Just checked one off: the next activity fills the screen until Start sends it back to the checklist.
-  const nextPause = ft?.pause?.type === "next";
+  const nextPause = ft?.pause?.type === "next" || switchPause;
   const nextUp = nextPause ? fc?.parts[partIndex]?.upcoming.find((e) => !e.state.waitingForParent) : undefined;
   const [shrinking, setShrinking] = useState(false);
   async function startFromNext(subject: string) {
@@ -778,6 +792,7 @@ export default function MiaHud({
           {fc.firstToday !== null && (
             <span className={partIndex === fc.firstToday ? "on" : "done"}>
               {partIndex === fc.firstToday ? "▶" : "✓"} First 15 min: {fc.parts[fc.firstToday].name}
+
             </span>
           )}
           <span className={partIndex === mainPart ? "on" : ""}>
@@ -785,6 +800,11 @@ export default function MiaHud({
             {fc.firstToday !== null ? "Then: " : "All 30 min: "}
             {fc.parts[mainPart].name}
           </span>
+          {fc.firstToday !== null && partIndex === fc.firstToday && ft && !ft.switchedAt && (
+            <div className="mia-switch-count">
+              🔁 Switch to {fc.parts[mainPart].name} in <b>{mmss(Math.max(0, remaining(ft, now) - ft.durMs / 2))}</b>
+            </div>
+          )}
         </div>
       )}
 
@@ -881,8 +901,20 @@ export default function MiaHud({
       {focused && nextPause && (
         <div className={`mia-scrim mia-next-scrim ${shrinking ? "going" : ""}`} style={{ ["--c" as string]: focused.color }}>
           <div className="mia-next-card" role="dialog" aria-label="Your next activity">
-            <div className="mia-next-label">Next up in {focused.name}</div>
-            {nextUp ? (
+            {switchPause ? (
+              <>
+                <div className="mia-next-label">15 minutes are up!</div>
+                <div className="mia-next-icon">🔁</div>
+                <div className="mia-next-title">Time to switch to {fc?.parts[mainPart]?.name ?? "your next class"}</div>
+                <div className="mia-next-switch">
+                  Put away {fc?.firstToday !== null && fc?.firstToday !== undefined ? fc.parts[fc.firstToday].name : "your first class"}.
+                  {nextUp ? <> First up: <b>{nextUp.item.title}</b></> : <> Open your next lesson in Miacademy.</>}
+                </div>
+              </>
+            ) : (
+              <div className="mia-next-label">Next up in {twoClasses ? (fc?.parts[partIndex]?.name ?? focused.name) : focused.name}</div>
+            )}
+            {switchPause ? null : nextUp ? (
               <>
                 <div className="mia-next-icon">{nextIcon(nextUp.item.check)}</div>
                 <div className="mia-next-title">{nextUp.item.title}</div>
@@ -997,7 +1029,7 @@ function FocusedTimer({
         </button>
       </>
     );
-  else if (t.pause?.type === "next")
+  else if (t.pause?.type === "next" || t.pause?.type === "switch")
     controls = (
       <button className="mia-btn big go" onClick={onStart} disabled={busy}>
         ▶ Start!
