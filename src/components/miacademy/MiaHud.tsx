@@ -517,7 +517,7 @@ export default function MiaHud({
   const fc = focused ? checklists[focused.id] : null;
   const mainPart = fc ? Math.max(0, fc.parts.findIndex((p) => p.slot === "main")) : 0;
   const halfOver = !!ft && ft.durMs - remaining(ft, now) >= ft.durMs / 2;
-  const partIndex = fc && fc.firstToday !== null && !halfOver ? fc.firstToday : mainPart;
+  const partIndex = fc && fc.firstToday !== null && !halfOver && !ft?.switchedAt ? fc.firstToday : mainPart;
   const twoClasses = !!fc && fc.parts.length > 1;
   // Halfway with the first class still going: the timer stops, and a big card says to switch classes.
   const switchPause = ft?.pause?.type === "switch";
@@ -528,11 +528,28 @@ export default function MiaHud({
     const key = `${focused.id}:${ft.startedAt}`;
     if (switchAsked.current === key) return;
     switchAsked.current = key;
-    void act(focused.id, "switch").then((ok) => {
-      if (ok) say(`15 minutes are up! Time to switch to ${fc?.parts[mainPart]?.name ?? "your next class"}.`);
-    });
+    void act(focused.id, "switch");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeToSwitch]);
+  // The first class's name, kept for the switch card (it drops off the list once its lesson is done).
+  const firstName = useRef("your first class");
+  if (fc && fc.firstToday !== null) firstName.current = fc.parts[fc.firstToday].name ?? firstName.current;
+  const mainName = fc?.parts[mainPart]?.name ?? "Language Arts";
+  /** Switched before 15 minutes: the kid finished the first class for today. */
+  const switchedEarly = switchPause && !!ft && ft.leftMs > ft.durMs / 2 + 2000;
+  async function switchEarly(subject: string) {
+    await act(subject, "switch", { early: true });
+  }
+  const switchKey = switchPause && ft ? `${focused?.id}:${ft.switchedAt}` : null;
+  useEffect(() => {
+    if (!switchKey) return;
+    say(
+      switchedEarly
+        ? `Great job on ${firstName.current}! Time to switch packets to ${mainName}.`
+        : `15 minutes are up! Time to switch packets to ${mainName}. Put your ${firstName.current} packet away. You can come back to it tomorrow.`,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switchKey]);
   // Just checked one off: the next activity fills the screen until Start sends it back to the checklist.
   const nextPause = ft?.pause?.type === "next" || switchPause;
   const nextUp = nextPause ? fc?.parts[partIndex]?.upcoming.find((e) => !e.state.waitingForParent) : undefined;
@@ -547,10 +564,9 @@ export default function MiaHud({
   useEffect(() => {
     const prev = prevPart.current;
     prevPart.current = { subject: focused?.id ?? null, part: partIndex };
-    if (!fc || !twoClasses || !isRunning(ft) || prev.subject !== focused?.id || prev.part === partIndex || prev.part < 0) return;
-    const was = fc.parts[prev.part]?.name ?? "your first class";
-    const next = fc.parts[partIndex]?.name ?? "your next class";
-    say(halfOver ? `Time to switch! Now work on ${next}.` : `Great job finishing ${was}! Now switch to ${next}.`);
+    if (!fc || !twoClasses || !ft || prev.subject !== focused?.id || prev.part === partIndex || prev.part < 0) return;
+    // The first class's lesson just got finished before 15 minutes: the same switch card.
+    if (partIndex === mainPart && !ft.switchedAt && !halfOver && (isRunning(ft) || ft.pause?.type === "next")) void switchEarly(focused!.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partIndex, focused?.id]);
   // The last core timer just finished: time for electives (said once, after the "time's up" line).
@@ -801,9 +817,16 @@ export default function MiaHud({
             {fc.parts[mainPart].name}
           </span>
           {fc.firstToday !== null && partIndex === fc.firstToday && ft && !ft.switchedAt && (
-            <div className="mia-switch-count">
-              🔁 Switch to {fc.parts[mainPart].name} in <b>{mmss(Math.max(0, remaining(ft, now) - ft.durMs / 2))}</b>
-            </div>
+            <>
+              <div className="mia-switch-count">
+                🔁 Switch to {fc.parts[mainPart].name} in <b>{mmss(Math.max(0, remaining(ft, now) - ft.durMs / 2))}</b>
+              </div>
+              {isRunning(ft) && (
+                <button className="mia-btn mia-switch-early" onClick={() => void switchEarly(focused.id)} disabled={busy}>
+                  ✓ I&apos;m done with {fc.parts[fc.firstToday].name} today: on to {fc.parts[mainPart].name}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -900,16 +923,22 @@ export default function MiaHud({
       {/* Checked one off: what's next, big, until Start */}
       {focused && nextPause && (
         <div className={`mia-scrim mia-next-scrim ${shrinking ? "going" : ""}`} style={{ ["--c" as string]: focused.color }}>
-          <div className="mia-next-card" role="dialog" aria-label="Your next activity">
+          <div className={`mia-next-card ${switchPause ? "mia-switch-card" : ""}`} role="dialog" aria-label={switchPause ? "Time to switch packets" : "Your next activity"}>
             {switchPause ? (
               <>
-                <div className="mia-next-label">15 minutes are up!</div>
-                <div className="mia-next-icon">🔁</div>
-                <div className="mia-next-title">Time to switch to {fc?.parts[mainPart]?.name ?? "your next class"}</div>
+                <div className="mia-next-label mia-switch-flag">{switchedEarly ? "🎉 Great job!" : "⏰ 15 minutes are up!"}</div>
+                <div className="mia-next-icon">📕 ➜ 📘</div>
+                <div className="mia-next-title">Time to switch packets to {mainName}!</div>
                 <div className="mia-next-switch">
-                  Put away {fc?.firstToday !== null && fc?.firstToday !== undefined ? fc.parts[fc.firstToday].name : "your first class"}.
-                  {nextUp ? <> First up: <b>{nextUp.item.title}</b></> : <> Open your next lesson in Miacademy.</>}
+                  {switchedEarly ? (
+                    <>You finished {firstName.current} for today.</>
+                  ) : (
+                    <>
+                      Put your <b>{firstName.current}</b> packet away. You can come back to it tomorrow.
+                    </>
+                  )}
                 </div>
+                <div className="mia-next-where">{nextUp ? <>First up: {nextUp.item.title}</> : <>Open your next {mainName} lesson in Miacademy.</>}</div>
               </>
             ) : (
               <div className="mia-next-label">Next up in {twoClasses ? (fc?.parts[partIndex]?.name ?? focused.name) : focused.name}</div>

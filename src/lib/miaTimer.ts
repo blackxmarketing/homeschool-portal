@@ -119,7 +119,7 @@ export function applyMia(
   action: MiaAction,
   now: number,
   settings: MiaSettings = MIA_DEFAULT_SETTINGS,
-  extra: { lessonId?: number; itemId?: string } = {},
+  extra: { lessonId?: number; itemId?: string; early?: boolean } = {},
 ): { state: MiaTimerState; event: MiaEvent } {
   if (s.finishedAt !== null) throw new MiaRuleError("This timer is done for today.");
   const p = s.pause;
@@ -171,11 +171,14 @@ export function applyMia(
       // Only while it runs, and not when time's up (it finishes instead).
       if (!isRunning(s) || s.overtimeSince) return ok(s);
       return ok({ ...freeze(s, now), pause: { type: "next", at: now } });
-    case "switch":
-      // Once, at the halfway mark (or after it), while it runs.
-      if (!isRunning(s) || s.switchedAt || s.overtimeSince) return ok(s);
-      if (s.durMs - remaining(s, now) < s.durMs / 2 - FINISH_SLACK_MS) throw new MiaRuleError("It isn't time to switch yet.");
-      return ok({ ...freeze(s, now), switchedAt: now, pause: { type: "switch", at: now } });
+    case "switch": {
+      // Once, at the halfway mark (or after it), while it runs (or right after a check-off).
+      const fromNext = p?.type === "next";
+      if ((!isRunning(s) && !fromNext) || s.switchedAt || s.overtimeSince) return ok(s);
+      // Early: the kid finished the first class for today and moves on.
+      if (!extra.early && s.durMs - remaining(s, now) < s.durMs / 2 - FINISH_SLACK_MS) throw new MiaRuleError("It isn't time to switch yet.");
+      return ok({ ...(fromNext ? s : freeze(s, now)), switchedAt: now, pause: { type: "switch", at: now } });
+    }
     case "overtime":
       // Time's up mid-task: keep going until it's done.
       if (!isRunning(s) || remaining(s, now) > FINISH_SLACK_MS) throw new MiaRuleError("There's still time left.");

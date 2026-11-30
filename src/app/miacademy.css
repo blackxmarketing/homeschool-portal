@@ -1675,9 +1675,10 @@ label.mia-btn {
 
 /* Halfway in Language Arts: switch classes */
 .mia-next-switch {
-  font-size: clamp(18px, 2.6vw, 26px);
-  font-weight: 600;
-  color: var(--mia-muted);
+  font-size: clamp(20px, 3.2vw, 32px);
+  font-weight: 700;
+  color: var(--mia-ink);
+  max-width: 34ch;
 }
 .mia-switch-count {
   margin-top: 4px;
@@ -1692,4 +1693,31 @@ label.mia-btn {
 .mia-switch-count b {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
+}
+/* The switch card stands out: a yellow flag that pulses */
+.mia-next-card.mia-switch-card {
+  border-width: 8px;
+  background: linear-gradient(180deg, #fff 0%, #fff8d6 100%);
+}
+.mia-switch-card .mia-switch-flag {
+  background: #ffd43b;
+  color: var(--mia-ink);
+  padding: 8px 22px;
+  border-radius: 999px;
+  animation: mia-switch-pulse 1.2s ease-in-out infinite;
+}
+@keyframes mia-switch-pulse {
+  50% {
+    transform: scale(1.08);
+  }
+}
+.mia-btn.mia-switch-early {
+  margin-top: 4px;
+  font-size: 14px;
+  white-space: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mia-switch-card .mia-switch-flag {
+    animation: none;
+  }
 }

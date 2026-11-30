@@ -16,4 +16,14 @@ describe("switching classes halfway (Language Arts)", () => {
     // Only once.
     expect(applyMia(going, "switch", t0 + 20 * MIN).state).toBe(going);
   });
+
+  it("switches early when the kid is done with the first class (from the button, or right after the last check-off)", () => {
+    const t0 = 1_000_000;
+    const early = applyMia(newTimer(t0), "switch", t0 + 6 * MIN, undefined, { early: true }).state;
+    expect(early).toMatchObject({ pause: { type: "switch" }, switchedAt: t0 + 6 * MIN, leftMs: 24 * MIN });
+    // Paused on the next-activity card after a check-off: it becomes the switch card, time still stopped.
+    const next = applyMia(newTimer(t0), "next", t0 + 8 * MIN).state;
+    const sw = applyMia(next, "switch", t0 + 9 * MIN, undefined, { early: true }).state;
+    expect(sw).toMatchObject({ pause: { type: "switch" }, leftMs: 22 * MIN, endAt: null });
+  });
 });

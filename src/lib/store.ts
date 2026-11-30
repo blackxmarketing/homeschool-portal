@@ -2188,7 +2188,7 @@ export function miaAct(
   kidId: number,
   subject: string,
   action: MiaAction,
-  opts: { now?: number; demo?: boolean; pin?: string; lessonId?: number; itemId?: string; skip?: boolean } = {},
+  opts: { now?: number; demo?: boolean; pin?: string; lessonId?: number; itemId?: string; skip?: boolean; early?: boolean } = {},
 ): Record<string, MiaTimerState | null> {
   if (!MIA_SUBJECTS.some((s) => s.id === subject)) throw new PortalError("Unknown subject.");
   const kid = getKid(kidId);
@@ -2229,7 +2229,7 @@ export function miaAct(
 
   let result;
   try {
-    result = applyMia(current, action, now, settings, { lessonId: opts.lessonId, itemId: opts.itemId });
+    result = applyMia(current, action, now, settings, { lessonId: opts.lessonId, itemId: opts.itemId, early: opts.early });
   } catch (e) {
     if (e instanceof MiaRuleError) throw new PortalError(e.message);
     throw e;

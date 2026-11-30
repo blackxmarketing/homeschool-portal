@@ -39,6 +39,7 @@ export async function POST(req: Request) {
     lessonId?: number;
     itemId?: string;
     skip?: boolean;
+    early?: boolean;
   };
   const reply = (extra: object = {}, status = 200) =>
     NextResponse.json(
@@ -66,6 +67,8 @@ export async function POST(req: Request) {
       lessonId: typeof body.lessonId === "number" ? body.lessonId : undefined,
       itemId: typeof body.itemId === "string" ? body.itemId : undefined,
       skip: body.skip === true,
+      // "switch" before 15 minutes: the kid finished the first class for today.
+      early: body.early === true,
       // Demo speed is for checking it in the preview, never on the live site.
       demo: body.demo === true && process.env.NODE_ENV !== "production",
     });
