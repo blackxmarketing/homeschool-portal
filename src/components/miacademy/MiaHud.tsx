@@ -565,8 +565,9 @@ export default function MiaHud({
     const prev = prevPart.current;
     prevPart.current = { subject: focused?.id ?? null, part: partIndex };
     if (!fc || !twoClasses || !ft || prev.subject !== focused?.id || prev.part === partIndex || prev.part < 0) return;
-    // The first class's lesson just got finished before 15 minutes: the same switch card.
-    if (partIndex === mainPart && !ft.switchedAt && !halfOver && (isRunning(ft) || ft.pause?.type === "next")) void switchEarly(focused!.id);
+    // The first class's lesson just got finished before 15 minutes: the same switch card, and on to the main
+    // class. Never on to another first class the same day (Reading done Tuesday: Grammar waits for Wednesday).
+    if (prev.part !== mainPart && !ft.switchedAt && !halfOver && (isRunning(ft) || ft.pause?.type === "next")) void switchEarly(focused!.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partIndex, focused?.id]);
   // The last core timer just finished: time for electives (said once, after the "time's up" line).
