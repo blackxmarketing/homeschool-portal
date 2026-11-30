@@ -1590,3 +1590,85 @@ label.mia-btn {
 .mia-transfer-pop .mia-btn {
   width: 100%;
 }
+
+/* Checked one off: the next activity, big across the screen, until Start sends it back */
+.mia-next-scrim {
+  background: rgba(12, 26, 75, 0.72);
+  z-index: 45;
+}
+.mia-next-card {
+  background: #fff;
+  color: var(--mia-ink);
+  border: 6px solid var(--c, var(--mia-blue));
+  border-radius: 36px;
+  width: min(1100px, 100%);
+  min-height: min(78vh, 720px);
+  padding: clamp(20px, 5vw, 56px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.5vh, 22px);
+  text-align: center;
+  animation: mia-next-in 0.4s ease-out;
+}
+.mia-next-label {
+  font-size: clamp(18px, 2.6vw, 26px);
+  font-weight: 700;
+  color: var(--c, var(--mia-blue));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.mia-next-icon {
+  font-size: clamp(56px, 10vw, 110px);
+  line-height: 1;
+}
+.mia-next-title {
+  font-size: clamp(30px, 6vw, 68px);
+  font-weight: 800;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.mia-next-lesson {
+  font-size: clamp(18px, 2.8vw, 28px);
+  color: var(--mia-muted);
+}
+.mia-next-where {
+  font-size: clamp(18px, 2.6vw, 26px);
+  font-weight: 600;
+}
+.mia-btn.mia-next-go {
+  font-size: clamp(24px, 4vw, 40px);
+  padding: 0.5em 1.6em;
+  margin-top: 8px;
+}
+/* Start: the card shrinks back down into the checklist */
+.mia-next-scrim.going {
+  background: transparent;
+  transition: background 0.45s;
+}
+.mia-next-scrim.going .mia-next-card {
+  animation: mia-next-out 0.45s ease-in forwards;
+}
+@keyframes mia-next-in {
+  from {
+    transform: scale(0.3) translateY(30vh);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes mia-next-out {
+  to {
+    transform: scale(0.15) translateY(60vh);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mia-next-card,
+  .mia-next-scrim.going .mia-next-card {
+    animation: none;
+  }
+}

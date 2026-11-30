@@ -74,6 +74,8 @@ describe("reading the parent's Miacademy calendar", () => {
     expect(items.map((i) => [i.title, i.check])).toEqual([
       ["Watch the lesson video", "video"],
       ["Complete the guided notes", "self"],
+      // A grown-up checks the packet right after its last part.
+      ["Bring your packet to a grown-up to check", "packet"],
       ["Online practice: Level 1", "practice"],
       ["Quiz Assessment", "quiz"],
     ]);
@@ -81,7 +83,7 @@ describe("reading the parent's Miacademy calendar", () => {
     // No practice checked: the packet's activities instead, in any class.
     const noPractice = { ...gravity, tasks: gravity.tasks.filter((t) => t.type !== "Practice") };
     for (const [subject, course] of [["sci", "General Science"], ["math", "Math: Level E"], ["his", "U.S. Geography"], ["his", "Ancient World History"]])
-      expect(planLessonItems({ ...noPractice, course }, subject, null, GRAVITY_PDF).map((i) => i.check)).toEqual(["video", "self", "photo", "parent", "quiz"]);
+      expect(planLessonItems({ ...noPractice, course }, subject, null, GRAVITY_PDF).map((i) => i.check)).toEqual(["video", "self", "self", "parent", "packet", "quiz"]);
   });
 
   it("builds online-only classes from Miacademy's tasks (the story is a tap)", () => {
@@ -96,7 +98,7 @@ describe("reading the parent's Miacademy calendar", () => {
 });
 
 describe("Reading Comprehension with a reading guide (Level G and up)", () => {
-  it("lists each step of the guide: written answers get the photo check, reading is a tap, the video and quiz come from Miacademy", () => {
+  it("lists each step of the guide as a tap, then a grown-up checks the packet; the video and quiz come from Miacademy", () => {
     const course = "Reading Comprehension: Level G";
     expect(miaCoursePlan("ela", course)).toMatchObject({ name: "Reading Comprehension", onlineOnly: false, tapGuide: true });
     expect(miaCoursePlan("ela", "Reading Comprehension: Level E")).toMatchObject({ onlineOnly: true, readPdf: "Read the story" });
@@ -129,11 +131,12 @@ describe("Reading Comprehension with a reading guide (Level G and up)", () => {
     const items = planLessonItems(lesson, "ela", miaCoursePlan("ela", course), guide);
     expect(items.map((i) => [i.title, i.check])).toEqual([
       ["Watch the lesson video", "video"],
-      ["Complete the Vocabulary Activity.", "photo"],
+      ["Complete the Vocabulary Activity.", "self"],
       ["Read some information about today's passage.", "self"],
-      ["Start thinking about the topics in the passage by answering the questions.", "photo"],
+      ["Start thinking about the topics in the passage by answering the questions.", "self"],
       ["Read the passage.", "self"],
-      ["Reflect on what you have read by answering the questions.", "photo"],
+      ["Reflect on what you have read by answering the questions.", "self"],
+      ["Bring your packet to a grown-up to check", "packet"],
       ["Quiz Assessment", "quiz"],
     ]);
   });
@@ -187,7 +190,7 @@ describe("parent mode in the store", () => {
     miaSetParseState(sci.toRead[0], "ready");
     sci = miaChecklist(kid, "sci")!.parts[0];
     // Online practice is checked for this lesson, so it's practice instead of the PDF activities.
-    expect(sci.upcoming.map((u) => u.item.title)).toEqual(["Watch the lesson video", "Complete the guided notes", "Online practice: Level 1"]);
+    expect(sci.upcoming.map((u) => u.item.title)).toEqual(["Watch the lesson video", "Complete the guided notes", "Bring your packet to a grown-up to check"]);
     // On Bryce's assignments page the Science task is now the quiz: the video is done.
     miaPathSync(kid, parsePathCourses([
       {

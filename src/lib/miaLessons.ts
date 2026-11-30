@@ -20,8 +20,10 @@ export type ItemCheck =
   | "quiz"
   /** A photo of the page, compared with the answer key. */
   | "photo"
-  /** Needs supplies: the timer pauses to gather them, and a parent approves it. */
-  | "parent";
+  /** Needs supplies: the timer pauses to gather them (or it is saved for later). */
+  | "parent"
+  /** The whole packet, checked by a parent: the timer pauses until the kid taps "My packet has been approved". */
+  | "packet";
 
 export interface LessonItem {
   id: string;
@@ -158,6 +160,15 @@ function uniqueId(seen: Set<string>, title: string): string {
 function push(items: LessonItem[], seen: Set<string>, item: LessonItem): void {
   if (item.check === "video" && items.some((i) => i.check === "video")) return;
   items.push({ ...item, id: uniqueId(seen, item.title) });
+}
+
+/** The parent check after a lesson's packet: one per lesson, after its last packet part, before the test. */
+export const PACKET_CHECK_ID = "packet-check";
+export const PACKET_CHECK_TITLE = "Bring your packet to a grown-up to check";
+
+/** Work done in the packet (guided notes, activities, hands-on): not online, not the parent check. */
+export function isPacketPart(item: LessonItem): boolean {
+  return !item.id.startsWith("task-") && (item.check === "self" || item.check === "photo" || item.check === "parent");
 }
 
 /** Everyday school supplies: not "materials" (a kid always has them, so nothing to gather or save for later). */

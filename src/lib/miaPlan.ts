@@ -1,5 +1,5 @@
 import { MIA_SKIP_ITEMS, MIA_SUBJECT_MAP, miaCoursePlan, type MiaCoursePlan } from "@/content/miacademy";
-import { buildItems, lessonTitleFromTask, type LessonItem, type ParsedActivity } from "./miaLessons";
+import { buildItems, isPacketPart, lessonTitleFromTask, PACKET_CHECK_ID, PACKET_CHECK_TITLE, type LessonItem, type ParsedActivity } from "./miaLessons";
 
 /**
  * The parent's Miacademy calendar (read by Focus Buddy's parent mode from
@@ -177,9 +177,10 @@ export function planLessonItems(lesson: PlanLesson, subject: string, plan: MiaCo
   const checkedPractice = lesson.tasks.some((t) => t.type === "Practice" && !skip(t.name));
   const guide = !!miaCoursePlan(subject, lesson.course)?.tapGuide;
   const fromPdf = pdf
-    ? buildItems(pdf, subject, lesson.title, lesson.course, true).filter(
-        (i) => i.check === "self" || ((guide || !checkedPractice) && (i.check === "photo" || i.check === "parent")),
-      )
+    ? buildItems(pdf, subject, lesson.title, lesson.course, true)
+        .filter((i) => i.check === "self" || ((guide || !checkedPractice) && (i.check === "photo" || i.check === "parent")))
+        // A grown-up checks the whole packet (below), so its pages are a tap, not a photo.
+        .map((i): LessonItem => (i.check === "photo" ? { ...i, check: "self" } : i))
     : [];
   let pdfPlaced = false;
   for (const t of lesson.tasks) {
@@ -195,5 +196,9 @@ export function planLessonItems(lesson: PlanLesson, subject: string, plan: MiaCo
   const video = items.findIndex((i) => i.check === "video");
   if (video > 0) items.unshift(...items.splice(video, 1));
   // The packet comes before the test, whatever Miacademy's order.
-  return [...items.filter((i) => i.check !== "quiz"), ...items.filter((i) => i.check === "quiz")];
+  const ordered = [...items.filter((i) => i.check !== "quiz"), ...items.filter((i) => i.check === "quiz")];
+  // Then a grown-up checks the packet: right after its last part.
+  const last = ordered.findLastIndex(isPacketPart);
+  if (last >= 0) ordered.splice(last + 1, 0, { id: PACKET_CHECK_ID, title: PACKET_CHECK_TITLE, check: "packet", pages: [], supplies: [] });
+  return ordered;
 }

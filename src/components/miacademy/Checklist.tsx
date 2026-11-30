@@ -22,7 +22,7 @@ const LOOK_EVERY_MS = 45_000;
 /** A pencil for work in the packet, a computer for work in Miacademy. */
 const PACKET = "✏️";
 const COMPUTER = "💻";
-const ICON: Record<LessonItem["check"], string> = { video: COMPUTER, practice: COMPUTER, quiz: COMPUTER, online: COMPUTER, self: PACKET, photo: PACKET, parent: PACKET };
+const ICON: Record<LessonItem["check"], string> = { video: COMPUTER, practice: COMPUTER, quiz: COMPUTER, online: COMPUTER, self: PACKET, photo: PACKET, parent: PACKET, packet: "📋" };
 
 type Entry = MiaCourseChecklist["upcoming"][number];
 
@@ -60,6 +60,8 @@ export default function Checklist({
   const todo = checklist.upcoming.filter((e) => !e.state.waitingForParent);
   const top = todo[0];
 
+  /** Lessons with a grown-up packet check: their packet work is a tap (no photo). */
+  const packetChecked = new Set(checklist.upcoming.filter((e) => e.item.check === "packet").map((e) => e.lessonId));
   const topKey = top ? `${top.lessonId}:${top.item.id}` : null;
   const topWaits = !!top && top.item.check === "quiz" && !top.state.ready;
 
@@ -128,7 +130,7 @@ export default function Checklist({
   async function done(entry: Entry) {
     primeSound();
     setChecking(`${entry.lessonId}:${entry.item.id}`);
-    const { ok, data } = await api({ lessonId: entry.lessonId, itemId: entry.item.id }, "/api/mia/item");
+    const { ok, data } = await api({ lessonId: entry.lessonId, itemId: entry.item.id, pauses: true }, "/api/mia/item");
     const next = (data as { checklists?: Record<string, MiaChecklist | null> }).checklists;
     if (ok && next) await finished(entry, next);
     else setChecking(null);
@@ -185,7 +187,7 @@ export default function Checklist({
                   if (!bridge()?.openTask?.(/^task-([0-9a-f-]{36})$/.exec(e.item.id)?.[1] ?? null))
                     say("Open it in Miacademy, finish it, then tap the box again.");
                 }}
-                onPhoto={() => setPhotoFor(e)}
+                onPhoto={() => (packetChecked.has(e.lessonId) ? void done(e) : setPhotoFor(e))}
                 onCheck={() => void done(e)}
                 onLook={() => lookAgain(e)}
                 onNow={() => doNow(e)}
@@ -211,8 +213,8 @@ export default function Checklist({
                 {e.state.waitingForParent ? (
                   <span className="mia-later-wait">⏳ Grown-up checking</span>
                 ) : (
-                  <button className="mia-btn mia-later-btn" onClick={() => setPhotoFor(e)}>
-                    📷 I did it!
+                  <button className="mia-btn mia-later-btn" onClick={() => void done(e)}>
+                    ✓ I did it!
                   </button>
                 )}
               </div>
@@ -297,9 +299,11 @@ function TopTask({
         ? "Online practice in Miacademy"
         : item.check === "quiz"
           ? "Online quiz"
-          : item.check === "parent"
+          : item.check === "packet"
+            ? "A grown-up checks your packet"
+            : item.check === "parent"
             ? `Hands-on in your packet${pages}`
-            : item.check === "self"
+            : item.check === "self" && /guided notes/i.test(item.title)
               ? `Guided notes in your packet${pages}`
               : `In your packet${pages}`
   }`;
@@ -348,11 +352,14 @@ function TopTask({
         </div>
       </>
     );
+  } else if (item.check === "packet") {
+    // Never stuck behind the timer: the box works whenever the packet has been checked.
+    canCheck = true;
+    hint = "Bring your packet to a grown-up. When they've checked it, tap the box!";
   } else if (!running) hint = "Press Start to work on this.";
   else if (online) hint = <b>Done in Miacademy! Check it off ✓</b>;
   else if (item.check === "self") hint = "Tap the box when you're done.";
-  else if (item.check === "parent") hint = "Tap the box when you're done, then take a photo for a grown-up.";
-  else hint = "Tap the box when you're done, then take a photo to check your work.";
+  else hint = "Tap the box when you're done.";
   const tap = () => {
     primeSound();
     if (look) onLook();

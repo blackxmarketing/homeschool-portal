@@ -29,7 +29,7 @@ import { adapt, buildProfile, conceptMastery, whatHelps, type Adaptation, type L
 import { angleOf, applyEvidence, blockers, conceptOf, emptyMeter, legacyConcept, lessonMastered, type Evidence, type Meter } from "./masteryMeter";
 import type { Lesson, Probe } from "@/content/courses/types";
 import { MIA_COURSE_PLANS, MIA_MINUTES, MIA_OVERTIME_ALERT_MINUTES, MIA_PAY, MIA_RINGS, MIA_SUBJECTS, MIA_TRANSFER_FIRST_DAY, MIA_TRANSFER_FIRST_DAYS, miaCoursePlan, miaIsCoreCourse, miaLessonWeight, type MiaCoursePlan, type MiaSettings } from "@/content/miacademy";
-import { applyMia, clampMiaSettings, isOpen, MiaRuleError, newTimer, parseMiaSettings, parseMiaState, remaining, type MiaAction, type MiaTimerState } from "./miaTimer";
+import { applyMia, clampMiaSettings, isOpen, isRunning, MiaRuleError, newTimer, parseMiaSettings, parseMiaState, remaining, type MiaAction, type MiaTimerState } from "./miaTimer";
 import {
   guessStudentPdf,
   lessonDone,
@@ -38,6 +38,7 @@ import {
   onlineTaskTitle,
   remainingItems,
   needsMaterials,
+  isPacketPart,
   weekStart,
   type ItemState,
   type LessonItem,
@@ -2214,6 +2215,13 @@ export function miaAct(
     const item = miaLesson(kidId, opts.lessonId ?? -1)?.items?.find((i) => i.id === opts.itemId);
     if (!item || !needsMaterials(item)) throw new PortalError("That activity doesn't need supplies.");
   }
+  if (action === "packet" || action === "next") throw new PortalError("That isn't something the timer screen can ask for.");
+  // "My packet has been approved": the packet check is done, and the timer runs again.
+  if (action === "packetDone" && current.pause?.type === "packet") {
+    const { lessonId, itemId } = current.pause;
+    const lesson = updateItem(kidId, lessonId, itemId, (s) => ({ ...s, done: true, held: undefined, at: now }));
+    stampWork(kidId, lesson, itemId, now);
+  }
   if (action === "helpResume" && current.pause?.type === "supplies") {
     const { lessonId, itemId } = current.pause;
     updateItem(kidId, lessonId, itemId, (s) => (opts.skip ? { ...s, done: true, skipped: true, at: now } : { ...s, suppliesReady: true }));
@@ -3114,9 +3122,14 @@ export function miaPhotoToParent(kidId: number, lessonId: number, itemId: string
   );
 }
 
-export function miaFinishItem(kidId: number, lessonId: number, itemId: string, photo?: string, now = Date.now()): void {
+/**
+ * `pauses`: the kid's strip knows the packet-check and next-activity screens (Focus Buddy 0.5.13 and up).
+ * Older strips have no button for those pauses, so their timers keep running.
+ */
+export function miaFinishItem(kidId: number, lessonId: number, itemId: string, photo?: string, now = Date.now(), pauses = false): void {
   const lesson = updateItem(kidId, lessonId, itemId, (s, item) => {
-    if (item.check === "parent") return { ...s, waitingForParent: true, photo: photo ?? s.photo, at: now };
+    // Lessons from before the packet check: a hands-on activity still goes to a parent to approve.
+    if (item.check === "parent" && !lessonHasPacketCheck(kidId, lessonId)) return { ...s, waitingForParent: true, photo: photo ?? s.photo, at: now };
     if (item.check === "photo") {
       const pages = item.pages.length ? item.pages : [0];
       if (s.total === undefined) throw new PortalError("Take a photo first.");
@@ -3140,10 +3153,59 @@ export function miaFinishItem(kidId: number, lessonId: number, itemId: string, p
       now,
     );
   }
-  if (item.check === "parent") {
+  if (item.check === "parent" && lesson.states[itemId]?.waitingForParent) {
     const kid = getKid(kidId)!;
     addParentAlert(kid.family_id, kidId, "approve", lesson.subject, `${kid.name} finished ${lesson.title}: ${item.title}. It's waiting for you to approve.`, now);
   }
+  if (item.check === "packet") packetChecked(kidId, lesson, now, pauses);
+  else if (!(isPacketPart(item) && packetFinished(kidId, lesson, now, pauses)) && pauses) pauseForNext(kidId, lesson.subject, now);
+}
+
+/** After a check-off, the timer pauses and the next activity fills the screen until the kid presses Start. */
+function pauseForNext(kidId: number, subject: string, now: number): void {
+  const day = today();
+  const timer = miaDay(kidId, day)[subject];
+  if (!isRunning(timer)) return;
+  const next = applyMia(timer!, "next", now, getMiaSettings(kidId)).state;
+  if (next !== timer) saveMia(kidId, day, subject, next);
+}
+
+function lessonHasPacketCheck(kidId: number, lessonId: number): boolean {
+  return !!miaLesson(kidId, lessonId)?.items?.some((i) => i.check === "packet");
+}
+
+/**
+ * The kid checked off the last part of a lesson's packet (anything saved for later aside):
+ * the timer pauses while they take the packet to a grown-up, and a parent hears about it.
+ */
+function packetFinished(kidId: number, lesson: MiaLesson, now: number, pauses: boolean): boolean {
+  const items = lesson.items ?? [];
+  const check = items.find((i) => i.check === "packet");
+  if (!check || lesson.states[check.id]?.done) return false;
+  if (!items.filter(isPacketPart).every((i) => lesson.states[i.id]?.done || lesson.states[i.id]?.later)) return false;
+  const kid = getKid(kidId)!;
+  const day = today();
+  const timer = miaDay(kidId, day)[lesson.subject];
+  const paused = pauses && isRunning(timer);
+  if (paused) saveMia(kidId, day, lesson.subject, applyMia(timer!, "packet", now, getMiaSettings(kidId), { lessonId: lesson.id, itemId: check.id }).state);
+  addParentAlert(
+    kid.family_id,
+    kidId,
+    "packet",
+    lesson.subject,
+    `${kid.name} finished the packet for ${lesson.title} and is bringing it to you to check.${paused ? " The timer is paused until they tap \"My packet has been approved\"." : ""}`,
+    now,
+  );
+  return true;
+}
+
+/** The packet was checked (tapped on the checklist): on to the next activity, shown big. */
+function packetChecked(kidId: number, lesson: MiaLesson, now: number, pauses: boolean): void {
+  const day = today();
+  const timer = miaDay(kidId, day)[lesson.subject];
+  if (timer?.pause?.type === "packet" && timer.pause.lessonId === lesson.id)
+    saveMia(kidId, day, lesson.subject, applyMia(timer, "packetDone", now, getMiaSettings(kidId)).state);
+  else if (pauses) pauseForNext(kidId, lesson.subject, now);
 }
 
 /** Parent: approve a hands-on activity, or skip an activity. */
@@ -3458,6 +3520,12 @@ export function miaPlanLessons(kidId: number, subject: string, plan: MiaCoursePl
         lesson.states[id] = finishedBefore ? { ...lesson.states[id], done: true, at: now } : { ...lesson.states[id], done: false, ready: true };
     }
     lesson.items = items;
+    // The packet check is new: a lesson whose packet was already done when it first showed up doesn't ask for it.
+    const packetCheck = items.find((i) => i.check === "packet");
+    if (packetCheck && !lesson.states[packetCheck.id]) {
+      const partsDone = items.filter(isPacketPart).every((i) => lesson.states[i.id]?.done || lesson.states[i.id]?.later);
+      lesson.states[packetCheck.id] = partsDone && !isNew ? { done: true, at: now } : { done: false };
+    }
     // Far behind where the kid is: catching up, so it all closes, except an experiment saved for later or a photo waiting for a parent.
     if (movedPast && !justLeft)
       for (const item of items) {

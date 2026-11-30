@@ -274,7 +274,10 @@ export default function MiaHud({
   // After a checklist change, fetch the rings and bank too.
   async function refreshBoard() {
     const { ok, data } = await api({ action: "sync" });
-    if (ok) applyBoard(data);
+    if (!ok) return;
+    // A check-off can pause the timer (the packet check), so take the timers too.
+    if (data.timers) setTimers(data.timers);
+    applyBoard(data);
   }
 
   async function post(body: Record<string, unknown>): Promise<boolean> {
@@ -485,6 +488,12 @@ export default function MiaHud({
     if (await act(subject, "breakDone")) say(fill(MIA_LINES.breakEarly, subject));
   }
   // Done getting help (the kid presses Start), or the supplies are ready / skipped. No PIN.
+  async function packetApproved(subject: string) {
+    if (await act(subject, "packetDone")) {
+      void refreshBoard();
+      say("Great work on your packet! Here's what's next. Press Start when you're ready.");
+    }
+  }
   async function helpRestart(subject: string, skip = false) {
     if (await act(subject, "helpResume", { skip })) say(skip ? `Okay! On to the next activity in ${subjectName(subject)}.` : fill(MIA_LINES.helpDone, subject));
   }
@@ -496,6 +505,12 @@ export default function MiaHud({
   // ---- Screens ----
   const focused = focus ? MIA_SUBJECTS.find((s) => s.id === focus)! : null;
   const ft = focused ? timers[focused.id] : null;
+  const packetPause = ft?.pause?.type === "packet" ? ft.pause : null;
+  const packetKey = packetPause ? `${packetPause.lessonId}:${packetPause.at}` : null;
+  useEffect(() => {
+    if (packetKey) say("You finished your packet! Your timer is paused. Bring your packet to a grown-up to check it.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packetKey]);
 
   // Subjects with two classes a day: the first 15 minutes go to today's first class
   // (until it's done for the week), then the main class gets the rest.
@@ -504,6 +519,16 @@ export default function MiaHud({
   const halfOver = !!ft && ft.durMs - remaining(ft, now) >= ft.durMs / 2;
   const partIndex = fc && fc.firstToday !== null && !halfOver ? fc.firstToday : mainPart;
   const twoClasses = !!fc && fc.parts.length > 1;
+  // Just checked one off: the next activity fills the screen until Start sends it back to the checklist.
+  const nextPause = ft?.pause?.type === "next";
+  const nextUp = nextPause ? fc?.parts[partIndex]?.upcoming.find((e) => !e.state.waitingForParent) : undefined;
+  const [shrinking, setShrinking] = useState(false);
+  async function startFromNext(subject: string) {
+    setShrinking(true);
+    await new Promise((r) => setTimeout(r, 450));
+    await start(subject);
+    setShrinking(false);
+  }
   const prevPart = useRef<{ subject: string | null; part: number }>({ subject: null, part: -1 });
   useEffect(() => {
     const prev = prevPart.current;
@@ -535,6 +560,8 @@ export default function MiaHud({
           ? "You've got this!"
           : ft.pause?.type === "help"
             ? "Help is on the way!"
+            : ft.pause?.type === "packet"
+              ? "Packet check time!"
             : "Let's get back to it!";
 
   // The last class of the month is finished: ask once, right then. The button under the bank stays for later.
@@ -850,6 +877,43 @@ export default function MiaHud({
         />
       )}
 
+      {/* Checked one off: what's next, big, until Start */}
+      {focused && nextPause && (
+        <div className={`mia-scrim mia-next-scrim ${shrinking ? "going" : ""}`} style={{ ["--c" as string]: focused.color }}>
+          <div className="mia-next-card" role="dialog" aria-label="Your next activity">
+            <div className="mia-next-label">Next up in {focused.name}</div>
+            {nextUp ? (
+              <>
+                <div className="mia-next-icon">{nextIcon(nextUp.item.check)}</div>
+                <div className="mia-next-title">{nextUp.item.title}</div>
+                {nextUp.lessonTitle && <div className="mia-next-lesson">{nextUp.lessonTitle}</div>}
+                <div className="mia-next-where">{nextWhere(nextUp.item.check)}</div>
+              </>
+            ) : (
+              <div className="mia-next-title">Pick your next lesson in Miacademy!</div>
+            )}
+            <button className="mia-btn big go mia-next-go" onClick={() => void startFromNext(focused.id)} disabled={busy || shrinking}>
+              ▶ Start!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* The packet is done: take it to a grown-up. The timer waits. */}
+      {focused && packetPause && (
+        <div className="mia-scrim mia-next-scrim" style={{ ["--c" as string]: focused.color }}>
+          <div className="mia-next-card" role="dialog" aria-label="Bring your packet to a grown-up">
+            <div className="mia-next-label">Packet done!</div>
+            <div className="mia-next-icon">📋</div>
+            <div className="mia-next-title">Bring your packet to a grown-up to check</div>
+            <div className="mia-next-where">Your timer is paused until it&apos;s checked.</div>
+            <button className="mia-btn big go mia-next-go" onClick={() => void packetApproved(focused.id)} disabled={busy}>
+              ✅ My packet has been approved
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Break: the buddy walks across the screen for the whole break */}
       {focused && ft?.pause?.type === "break" && (
         <BreakScreen t={ft} now={now} buddy={settings.buddy} color={focused.color} onDone={() => endBreakEarly(focused.id)} />
@@ -857,6 +921,16 @@ export default function MiaHud({
 
     </div>
   );
+}
+
+/** Where the next activity happens, for the big next-up card. */
+function nextIcon(check: string): string {
+  return check === "packet" ? "📋" : check === "video" || check === "online" || check === "practice" || check === "quiz" ? "💻" : "✏️";
+}
+function nextWhere(check: string): string {
+  if (check === "packet") return "Bring your packet to a grown-up to check.";
+  if (check === "video" || check === "online" || check === "practice" || check === "quiz") return "In Miacademy";
+  return "In your packet";
 }
 
 function FocusedTimer({
@@ -923,6 +997,14 @@ function FocusedTimer({
         </button>
       </>
     );
+  else if (t.pause?.type === "next")
+    controls = (
+      <button className="mia-btn big go" onClick={onStart} disabled={busy}>
+        ▶ Start!
+      </button>
+    );
+  else if (t.pause?.type === "packet")
+    controls = <div className="mia-waiting">📋 Timer paused. Bring your packet to a grown-up to check!</div>;
   else if (t.pause?.type === "ready")
     controls = (
       <>

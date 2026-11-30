@@ -16,7 +16,11 @@ export type MiaPause =
   /** Break over: waiting for the kid to press Start. */
   | { type: "ready"; since: number; lateTold: boolean }
   /** Gathering supplies for a hands-on activity: a grown-up restarts it (or skips the activity). */
-  | { type: "supplies"; at: number; lessonId: number; itemId: string };
+  | { type: "supplies"; at: number; lessonId: number; itemId: string }
+  /** The packet is done: the kid takes it to a grown-up, and taps "My packet has been approved" when it's checked. */
+  | { type: "packet"; at: number; lessonId: number; itemId: string }
+  /** An activity was checked off: the next one fills the screen until the kid presses Start. */
+  | { type: "next"; at: number };
 
 export interface MiaTimerState {
   durMs: number;
@@ -50,7 +54,13 @@ export type MiaAction =
   | "finish"
   | "overtime"
   | "missedCheckin"
-  | "supplies";
+  | "supplies"
+  /** The server pauses for the packet check (when the kid finishes the last packet part). */
+  | "packet"
+  /** The packet was checked: on to the next activity (the kid presses Start). */
+  | "packetDone"
+  /** The server pauses after a check-off, to show the next activity big. */
+  | "next";
 
 export class MiaRuleError extends Error {}
 
@@ -92,7 +102,7 @@ function resume(s: MiaTimerState, now: number): MiaTimerState {
 }
 
 /** What happened, so the server knows when to tell a parent. */
-export type MiaEvent = "help" | "late" | "finished" | "supplies" | null;
+export type MiaEvent = "help" | "late" | "finished" | "supplies" | "packet" | null;
 
 /**
  * Applies one action. Throws MiaRuleError when it isn't allowed right now.
@@ -112,7 +122,7 @@ export function applyMia(
     case "start":
       // Start again after a break (or after a parent stopped it).
       if (isRunning(s)) return ok(s);
-      if (p && p.type !== "ready") throw new MiaRuleError("This timer can't start right now.");
+      if (p && p.type !== "ready" && p.type !== "next") throw new MiaRuleError("This timer can't start right now.");
       return ok(resume(s, now));
     case "pause":
       if (!settings.allowPause) throw new MiaRuleError("Pausing is turned off.");
@@ -144,6 +154,17 @@ export function applyMia(
       // Pauses on its own, whether or not the kid may pause: gathering supplies shouldn't use up the 30 minutes.
       if (!isRunning(s) || extra.lessonId === undefined || !extra.itemId) throw new MiaRuleError("The timer isn't running.");
       return ok({ ...freeze(s, now), pause: { type: "supplies", at: now, lessonId: extra.lessonId, itemId: extra.itemId } }, "supplies");
+    case "packet":
+      // Pauses on its own, like supplies: walking the packet to a grown-up shouldn't use up the 30 minutes.
+      if (!isRunning(s) || extra.lessonId === undefined || !extra.itemId) throw new MiaRuleError("The timer isn't running.");
+      return ok({ ...freeze(s, now), pause: { type: "packet", at: now, lessonId: extra.lessonId, itemId: extra.itemId } }, "packet");
+    case "packetDone":
+      if (p?.type !== "packet") throw new MiaRuleError("This timer isn't waiting for a packet check.");
+      return ok({ ...s, pause: { type: "next", at: now } });
+    case "next":
+      // Only while it runs, and not when time's up (it finishes instead).
+      if (!isRunning(s) || s.overtimeSince) return ok(s);
+      return ok({ ...freeze(s, now), pause: { type: "next", at: now } });
     case "overtime":
       // Time's up mid-task: keep going until it's done.
       if (!isRunning(s) || remaining(s, now) > FINISH_SLACK_MS) throw new MiaRuleError("There's still time left.");

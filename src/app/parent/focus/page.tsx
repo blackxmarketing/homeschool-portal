@@ -86,7 +86,7 @@ function Buddy({ kidId }: { kidId: number }) {
   );
 }
 
-const ICON: Record<MiaCurriculumItem["check"], string> = { video: "💻", practice: "💻", quiz: "💻", online: "💻", self: "✏️", photo: "✏️", parent: "✏️" };
+const ICON: Record<MiaCurriculumItem["check"], string> = { video: "💻", practice: "💻", quiz: "💻", online: "💻", self: "✏️", photo: "✏️", parent: "✏️", packet: "📋" };
 const mins = (ms: number) => (ms < 60_000 ? "<1 min" : `${Math.round(ms / 60_000)} min`);
 const when = (at: number) =>
   new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: process.env.APP_TIMEZONE ?? "America/Denver" }).format(at);
@@ -237,6 +237,10 @@ function miaStatus(t: MiaTimerState | null, now: number): string {
       return `✋ Needs help (${left})`;
     case "supplies":
       return `🧰 Paused to gather supplies (${left})`;
+    case "next":
+      return `Paused between activities (${left})`;
+    case "packet":
+      return `📋 Paused: bringing you their packet to check (${left})`;
     case "break":
       return "☕ On a break";
     case "ready":

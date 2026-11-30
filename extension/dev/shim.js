@@ -32,6 +32,23 @@
     },
     storage: {
       onChanged: { addListener: (f) => listeners.push(f), removeListener: () => {} },
+      // What the content script remembers between pages (kept in this page's localStorage).
+      local: {
+        async get(keys) {
+          const out = {};
+          for (const k of [].concat(keys)) {
+            const v = localStorage.getItem("fb-local:" + k);
+            if (v !== null) out[k] = JSON.parse(v);
+          }
+          return out;
+        },
+        async set(items) {
+          for (const [k, v] of Object.entries(items)) localStorage.setItem("fb-local:" + k, JSON.stringify(v));
+        },
+        async remove(keys) {
+          for (const k of [].concat(keys)) localStorage.removeItem("fb-local:" + k);
+        },
+      },
     },
   };
   // Connect with a code from the portal's Settings: __pair("ABC123")
