@@ -22,8 +22,12 @@ export const MIA_SUBJECTS: MiaSubject[] = [
 
 export const MIA_MINUTES = 30;
 
-/** The first day a kid can transfer their bank (school started at the end of October: that money stays in). */
-export const MIA_TRANSFER_FIRST_DAY = "2026-11-28";
+/**
+ * The first day a kid can transfer their bank. School started at the end of
+ * October, and the parents kept October and November in: the first transfer
+ * is at the end of December (after the first days of December have passed).
+ */
+export const MIA_TRANSFER_FIRST_DAY = "2026-12-08";
 /** Missed it on the last school day of the month? It stays open the first days of the next month. */
 export const MIA_TRANSFER_FIRST_DAYS = 7;
 
